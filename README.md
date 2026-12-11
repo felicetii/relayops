@@ -1,98 +1,168 @@
 # RelayOps
 
-**Connect. Automate. Resolve.**
+<p align="center">
+  <strong>Intelligent API Gateway & Integration Observability</strong><br/>
+  Monitor the traffic between systems. Understand failures. Recover with control.
+</p>
 
-RelayOps is an open-source, local-first integration reliability demo. It shows how an application can receive events through webhooks, validate payloads, handle delivery failures, guide operator decisions and explain incidents with an optional AI provider.
+<p align="center">
+  <img alt="Python" src="https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white"/>
+  <img alt="FastAPI" src="https://img.shields.io/badge/FastAPI-API-009688?logo=fastapi&logoColor=white"/>
+  <img alt="React" src="https://img.shields.io/badge/React-TypeScript-61DAFB?logo=react&logoColor=20232a"/>
+  <img alt="Tests" src="https://img.shields.io/badge/Tests-11%20passing-success"/>
+  <img alt="License" src="https://img.shields.io/badge/License-MIT-blue"/>
+</p>
 
-> Educational portfolio project. It uses simulated systems and synthetic payloads. It is not connected to any company environment.
+RelayOps is an open-source portfolio project exploring a central API gateway with integration observability. Instead of asking each system to install a full monitoring platform, participating HTTP traffic is routed through RelayOps, which forwards requests to a configured upstream and records delivery outcomes and latency.
 
-## Preview
+> **Current status:** working local proof of concept. The gateway currently exposes one explicitly configured demo upstream. It is not a production API management gateway and is not connected to corporate systems.
 
-![RelayOps dashboard](docs/dashboard-preview.png)
+## Product idea
 
-## Why it exists
+When applications exchange data through APIs, a failure can be difficult to locate: the destination may be unavailable, respond slowly, reject a request, or return an unexpected status.
 
-Integrations fail in ordinary ways: a destination becomes unavailable, a payload violates a contract, a producer sends a duplicate, or an acknowledgement arrives late. RelayOps makes those situations observable and repeatable.
+RelayOps sits between a caller and a destination:
 
-## MVP capabilities
-
-- Receive events through an inbound REST webhook.
-- Validate payload contracts and reject malformed sensor values.
-- Detect duplicate webhook deliveries using idempotency keys.
-- Simulate successful delivery, destination outage, invalid payload, duplicate event and delayed acknowledgement.
-- Persist event records and an audit trail in SQLite.
-- Require human approval before a manual retry.
-- Generate operational explanations with deterministic local rules.
-- Optionally call an OpenAI-compatible chat-completions endpoint for AI-assisted analysis.
-- Explore events, connectors, analysis and audit history in a React dashboard.
-
-## Architecture
-
-- **Frontend:** React, TypeScript, Vite, Recharts and Lucide.
-- **API:** Python, FastAPI and Pydantic.
-- **Persistence:** SQLite for a zero-configuration local demo.
-- **AI:** optional OpenAI-compatible provider; local analysis works without credentials.
-
-## Quick start (Windows)
-
-1. Run `./setup.ps1` in PowerShell. It installs a project-local Python runtime, creates a virtual environment and installs dependencies.
-2. Run `./start-dev.ps1`.
-3. Open http://127.0.0.1:5173.
-
-The API is available at http://127.0.0.1:8001 and Swagger at http://127.0.0.1:8001/docs. Port 8001 is intentional to avoid conflicts with other local projects.
-
-## Send a webhook
-
-```bash
-curl -X POST http://127.0.0.1:8001/api/webhooks/telemetry-gateway \
-  -H "Content-Type: application/json" \
-  -d '{
-    "event_type": "equipment.telemetry.received",
-    "idempotency_key": "telemetry-event-0001",
-    "payload": {
-      "equipment_id": "PUMP-042",
-      "temperature_c": 6.8
-    }
-  }'
+```mermaid
+flowchart LR
+    A[Client / Source system] -->|HTTP request| G[RelayOps Gateway]
+    G -->|Forward request| B[Demo Order API]
+    B -->|HTTP response| G
+    G -->|Response + trace headers| A
+    G --> D[(Request telemetry)]
+    D --> O[Metrics and event history]
 ```
 
-Repeat the same request to see duplicate detection. Change `temperature_c` to a non-numeric value and use a new idempotency key to see contract rejection.
+The gateway records the method, route, path, upstream HTTP status, outcome, latency and timestamp. A request ID is returned to the caller so an individual exchange can be traced.
 
-## Optional AI provider
+## What works today
 
-Copy `backend/.env.example` to `backend/.env` and configure `AI_API_KEY`, `AI_BASE_URL` and `AI_MODEL`. No API key is required. Never commit secrets.
+- HTTP reverse-proxy route for a configured demo upstream.
+- GET, POST, PUT, PATCH and DELETE forwarding.
+- Shared-key protection through `X-RelayOps-Key`.
+- Configurable upstream timeout.
+- Upstream connection errors translated to HTTP 502.
+- Upstream timeout translated to HTTP 504.
+- Request ID and measured latency response headers.
+- SQLite telemetry with a metrics endpoint and recent request history.
+- Separate demo Order API with healthy, not-found, slow and unavailable scenarios.
+- Existing React operations dashboard, event simulations, audit history and optional AI-assisted incident explanations.
 
-## Project structure
+## Quick start — Windows
 
+### 1. Install dependencies
+
+From the project root, run in PowerShell:
+
+```powershell
+.\setup.ps1
 ```
-RelayOps/
-├── backend/
-│   ├── app/main.py
-│   ├── tests/
-│   └── requirements*.txt
-├── frontend/
-│   └── src/
-├── docs/
-├── setup.ps1
-└── start-dev.ps1
+
+### 2. Configure the gateway
+
+Copy `backend/.env.example` to `backend/.env`. Set a private local key:
+
+```env
+RELAYOPS_GATEWAY_API_KEY=replace-with-a-long-random-local-key
+RELAYOPS_DEMO_UPSTREAM_URL=http://127.0.0.1:8010
+RELAYOPS_GATEWAY_TIMEOUT=5
 ```
 
-## Engineering principles
+Do not commit `backend/.env` or expose the demo key publicly.
 
-- Human approval for consequential actions.
-- Idempotency keys prevent duplicate webhook processing.
-- Errors and decisions are auditable.
-- AI output is advisory and never executes an action.
-- Demo data is synthetic; no corporate or personal operational data is required.
+### 3. Start the demo upstream
+
+Open a PowerShell terminal:
+
+```powershell
+cd backend
+.\.venv\Scripts\python.exe -m uvicorn app.demo_upstream:app --host 127.0.0.1 --port 8010
+```
+
+### 4. Start RelayOps API
+
+Open a second terminal:
+
+```powershell
+cd backend
+.\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8001
+```
+
+### 5. Open the dashboard
+
+Run `./start-dev.ps1` from the project root for the frontend, or use the frontend command documented in its package scripts.
+
+- Dashboard: http://127.0.0.1:5173
+- RelayOps API docs: http://127.0.0.1:8001/docs
+- Gateway health: http://127.0.0.1:8001/gateway/health
+- Demo upstream docs: http://127.0.0.1:8010/docs
+
+## Try a real proxied request
+
+Use the same shared key configured in `backend/.env`:
+
+```powershell
+$headers = @{ "X-RelayOps-Key" = "replace-with-a-long-local-key" }
+
+Invoke-RestMethod `
+  -Uri "http://127.0.0.1:8001/gateway/demo/orders" `
+  -Method Post -Headers $headers -ContentType "application/json" `
+  -Body '{"order_id":"ORD-1001","amount":149.90,"currency":"BRL"}'
+```
+
+The response comes from the demo Order API, forwarded through RelayOps. Inspect the gateway telemetry:
+
+```powershell
+Invoke-RestMethod "http://127.0.0.1:8001/gateway/metrics"
+```
+
+Try a destination error:
+
+```powershell
+Invoke-RestMethod "http://127.0.0.1:8001/gateway/demo/simulate/failure" -Headers $headers
+```
+
+Try a timeout (the demo upstream waits longer than the default gateway timeout):
+
+```powershell
+Invoke-RestMethod "http://127.0.0.1:8001/gateway/demo/simulate/slow" -Headers $headers
+```
+
+## Gateway endpoints
+
+| Method | Endpoint | Purpose |
+|---|---|---|
+| GET | `/gateway/health` | Gateway status and configured demo route |
+| GET | `/gateway/metrics` | Request totals, failures, average latency and recent records |
+| GET/POST/PUT/PATCH/DELETE | `/gateway/demo/{path}` | Authenticated proxy to the configured demo upstream |
+
+All proxy calls require `X-RelayOps-Key`. The gateway deliberately does not accept a caller-supplied destination URL: this avoids turning the service into an unrestricted open proxy.
+
+## Technology
+
+- **Backend:** Python, FastAPI, Pydantic, HTTPX
+- **Frontend:** React, TypeScript, Vite
+- **Storage:** SQLite for local development
+- **Quality:** Pytest, frontend build and lint, GitHub Actions CI
+
+## Security and scope
+
+This is an educational proof of concept. Before production use it needs, at minimum, managed secrets, TLS termination, identity and authorization, route-level policies, rate limiting, request/response size limits, redaction rules, robust streaming, distributed storage, retention controls, and operational deployment hardening. The demo route is fixed to a configured upstream and should remain bound to localhost during evaluation.
+
+See [Security notes](docs/SECURITY.md) and [Architecture](docs/ARCHITECTURE.md).
 
 ## Roadmap
 
-1. Harden event delivery with durable retry scheduling and a persistent queue.
-2. Add configurable connector contracts and webhook signatures.
-3. Add CI regression tests and downloadable incident bundles.
-4. Add a plugin interface for new connectors.
-5. Expand observability and metrics.
+- [x] First authenticated reverse-proxy route
+- [x] Upstream timeout and connection-failure handling
+- [x] Request telemetry and latency metrics
+- [x] Local upstream service for reproducible tests
+- [ ] Route registry and per-route credentials
+- [ ] Streaming support and configurable header policies
+- [ ] OpenTelemetry traces and dashboards
+- [ ] Rate limits, quotas and circuit breaker
+- [ ] Production-grade secret management and deployment profile
 
 ## License
 
-MIT. See [LICENSE](LICENSE).
+MIT — see [LICENSE](LICENSE).

@@ -15,6 +15,7 @@ from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
+from app.gateway import router as gateway_router, init_gateway_db
 
 ROOT = Path(__file__).resolve().parents[1]
 load_dotenv(ROOT / ".env")
@@ -23,6 +24,7 @@ DB_PATH = Path(os.getenv("RELAYOPS_DB_PATH", ROOT / "relayops.db"))
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     init_db()
+    init_gateway_db()
     yield
 
 
@@ -40,6 +42,8 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+
+app.include_router(gateway_router)
 
 def now() -> str:
     return datetime.now(timezone.utc).isoformat()

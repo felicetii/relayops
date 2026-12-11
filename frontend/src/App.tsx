@@ -57,6 +57,7 @@ function App() {
   const [toast, setToast] = useState('')
   const [apiOnline, setApiOnline] = useState(false)
   const [query, setQuery] = useState('')
+  const [eventFilter, setEventFilter] = useState('all')
   const [showScenarios, setShowScenarios] = useState(false)
   const [mobileNav, setMobileNav] = useState(false)
 
@@ -102,7 +103,7 @@ function App() {
     } catch { notify('Retry approval failed') }
     finally { setBusy(false) }
   }
-  const filteredEvents = useMemo(()=>events.filter(e=>[e.event_type,e.source,e.destination,e.status,e.summary].join(' ').toLowerCase().includes(query.toLowerCase())),[events,query])
+  const filteredEvents = useMemo(()=>events.filter(e=>{const matchesQuery=[e.event_type,e.source,e.destination,e.status,e.summary].join(' ').toLowerCase().includes(query.toLowerCase());const matchesFilter=eventFilter==='all'||(eventFilter==='delivered'&&e.status==='completed')||(eventFilter==='attention'&&['needs_approval','rejected','failed','retrying'].includes(e.status))||(eventFilter==='duplicates'&&e.status==='duplicate_detected');return matchesQuery&&matchesFilter}),[events,query,eventFilter])
   const nav = [
     {section:'WORKSPACE', items:[['Overview',Activity],['Event monitor',Zap],['Integrations',Link2],['AI assistant',Bot]]},
     {section:'GOVERNANCE', items:[['Audit trail',ShieldCheck],['Documentation',Code2]]},
@@ -121,7 +122,22 @@ function App() {
 
       <div className="page-content">
         {active==='Overview' && <OverviewPage overview={overview} events={events} integrations={integrations} onRun={()=>setShowScenarios(true)} onSelect={setSelected} onViewEvents={()=>setActive('Event monitor')}/>}
-        {active==='Event monitor' && <section><PageHeading eyebrow="OBSERVABILITY" title="Event monitor" subtitle="Track every event from ingress to destination acknowledgement." action={<button className="btn btn-primary" onClick={()=>setShowScenarios(true)}><Plus size={16}/> Simulate event</button>}/><div className="toolbar"><div className="search-box"><Search size={16}/><input value={query} onChange={e=>setQuery(e.target.value)} placeholder="Search events, systems or status..."/></div><span className="toolbar-hint">Latest 100 events</span></div><EventTable events={filteredEvents} onSelect={setSelected}/></section>}
+        {active==='Event monitor' && <section className="monitor-page">
+          <PageHeading eyebrow="OBSERVABILITY / EVENT STREAM" title="Event monitor" subtitle="Follow every event across your integrations, from first receipt to final delivery." action={<button className="btn btn-primary" onClick={()=>setShowScenarios(true)}><Plus size={16}/> Create test event</button>}/>
+          <div className="monitor-pulse"><div className="pulse-copy"><span className="pulse-indicator"/><div><strong>Pipeline activity</strong><small>Live event processing · refreshed every 5 seconds</small></div></div><div className="pulse-meta"><span><b>{events.length}</b> events loaded</span><span className="pulse-divider"/><span>Last 24 hours</span></div></div>
+          <div className="monitor-stats">
+            <div className="monitor-stat"><span className="monitor-stat-icon blue"><Activity size={17}/></span><div><small>Total events</small><strong>{events.length}</strong><em>All recorded activity</em></div></div>
+            <div className="monitor-stat"><span className="monitor-stat-icon green"><CheckCircle2 size={17}/></span><div><small>Delivered</small><strong>{events.filter(e=>e.status==='completed').length}</strong><em>Successfully acknowledged</em></div></div>
+            <div className="monitor-stat"><span className="monitor-stat-icon amber"><CircleAlert size={17}/></span><div><small>Needs attention</small><strong>{events.filter(e=>['needs_approval','rejected','failed','retrying'].includes(e.status)).length}</strong><em>Review or action required</em></div></div>
+            <div className="monitor-stat"><span className="monitor-stat-icon violet"><Layers3 size={17}/></span><div><small>Duplicates blocked</small><strong>{events.filter(e=>e.status==='duplicate_detected').length}</strong><em>Idempotency protection</em></div></div>
+          </div>
+          <div className="event-stream-card">
+            <div className="stream-heading"><div><span className="overline">ACTIVITY LOG</span><h2>Event stream</h2><p>Inspect individual events and trace their delivery path.</p></div><span className="stream-count">{filteredEvents.length} <small>of {events.length}</small></span></div>
+            <div className="stream-controls"><div className="search-box"><Search size={16}/><input value={query} onChange={e=>setQuery(e.target.value)} placeholder="Search by event, system or status..."/></div><div className="filter-tabs">{[{id:'all',label:'All events'},{id:'delivered',label:'Delivered'},{id:'attention',label:'Needs attention'},{id:'duplicates',label:'Duplicates'}].map(f=><button key={f.id} className={eventFilter===f.id?'filter-active':''} onClick={()=>setEventFilter(f.id)}>{f.label}{f.id==='all'&&<span>{events.length}</span>}</button>)}</div></div>
+            <EventTable events={filteredEvents} onSelect={setSelected}/>
+            <div className="stream-footer"><span>Showing {filteredEvents.length} matching events</span><span><i/> Data updates automatically</span></div>
+          </div>
+        </section>}
         {active==='Integrations' && <section><PageHeading eyebrow="CONNECTIONS" title="Integrations" subtitle="Systems and services participating in your event workflows."/><div className="integration-grid">{integrations.map((item,i)=><div className="integration-card" key={item.id}><div className="integration-icon">{i===0?<Database/>:i===1?<Globe2/>:<Sparkles/>}</div><div className="integration-top"><span className="overline">{item.kind}</span><Status value={item.status}/></div><h3>{item.name}</h3><p>{item.description}</p><div className="integration-footer"><span>Local demo connector</span><button className="text-btn" onClick={()=>notify('Connector settings are part of the next iteration')}>Configure <ArrowUpRight size={14}/></button></div></div>)}</div><div className="callout"><ShieldCheck size={20}/><div><strong>Safe by design</strong><p>Demo connectors do not access corporate systems. External actions require an explicit operator approval.</p></div></div></section>}
         {active==='AI assistant' && <section><PageHeading eyebrow="ASSISTED OPERATIONS" title="AI assistant" subtitle="Turn technical signals into clear explanations and next steps."/><div className="assistant-layout"><div className="assistant-intro"><div className="ai-orb"><Sparkles size={25}/></div><h2>Understand the issue.<br/><span>Decide what happens next.</span></h2><p>Select an event to generate an operational explanation. The assistant can use a configured LLM provider or deterministic local rules.</p><div className="ai-capabilities"><span><Check size={14}/> Context-aware explanations</span><span><Check size={14}/> Suggested remediation</span><span><Check size={14}/> Human approval stays in control</span></div></div><div className="assistant-events"><div className="panel-heading"><div><h3>Recent events</h3><p>Choose an event to analyze</p></div><Bot size={19}/></div>{events.slice(0,6).map(e=><button className="assistant-event" key={e.id} onClick={()=>analyze(e)}><div className="event-dot"><CircleAlert size={16}/></div><div><strong>{e.summary}</strong><small>{e.source} to {e.destination}</small></div><ArrowUpRight size={15}/></button>)}</div></div>{analysis&&<AnalysisPanel analysis={analysis}/>}</section>}
         {active==='Audit trail' && <section><PageHeading eyebrow="GOVERNANCE" title="Audit trail" subtitle="A chronological record of simulations, analysis and operator decisions."/><div className="audit-list">{(overview?.activity||[]).map(a=><div className="audit-row" key={a.id}><div className="audit-icon"><ShieldCheck size={16}/></div><div className="audit-copy"><strong>{a.action.replaceAll('.',' ')}</strong><p>{a.detail}</p><small>{a.actor} · {timeAgo(a.created_at)}</small></div></div>)}</div></section>}
